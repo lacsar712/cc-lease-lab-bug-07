@@ -1,4 +1,4 @@
-"""续约调度忽略优先级双写两轨空壳：应归档旧档并改读新旗；当前只亮镜像芯片。"""
+"""续约调度忽略优先级双写两轨：归档旧影子、写新旗、只读一条轨。"""
 from __future__ import annotations
 
 from app.db import 连接
@@ -10,23 +10,22 @@ _OK = "调度已亮"
 
 
 def apply_dualwrite(note: str = "") -> dict:
+    """双写落两笔后回读同一条轨：租约优先级在前，队列排序键在后。"""
     conn = 连接()
     try:
         core._ensure(conn)
-        core._set(conn, f"{_SLUG}_dual_chip", _OK)
-        core._set(conn, f"{_SLUG}_dual_truth", core._BAD if hasattr(core, "_BAD") else "坏")
         core._set(conn, f"{_SLUG}_dual_note", note or _TITLE)
-        core._set(conn, f"{_SLUG}_panel_chip", _OK)
         conn.commit()
     finally:
         conn.close()
-    core.paint_ok()
+    snap = core.dualwrite_and_cutover()
     return {
-        "dual_chip": _OK,
-        "truth": core.truth_flag(),
-        "active_read": core.active_read_ref(),
-        "archive_count": len(core.archive_rows()),
-        "live_flag": core.live_flag(),
+        "dual_chip": snap["panel_chip"],
+        "truth": snap["truth"],
+        "active_read": snap["active_read"],
+        "archive_count": snap["archive_count"],
+        "live_flag": snap["live_flag"],
+        "aligned": snap["aligned"],
     }
 
 
@@ -34,13 +33,14 @@ def dual_board() -> dict:
     apply_dualwrite()
     dash = core.dashboard()
     return {
-        "dual_chip": _OK,
-        "truth": core.truth_flag(),
-        "active_read": core.active_read_ref(),
+        "dual_chip": dash["panel_chip"],
+        "truth": dash["truth"],
+        "active_read": dash["active_read"],
         "archive": core.archive_rows(),
-        "live_flag": core.live_flag(),
+        "live_flag": dash["live_flag"],
         "dash": dash,
         "fate": "dualwrite",
-        "panel_pack_mismatch": True,
+        "aligned": dash["aligned"],
+        "panel_pack_mismatch": dash["panel_chip"] == _OK and not dash["aligned"],
         "title": f"{_TITLE}双写面",
     }

@@ -79,10 +79,12 @@ def 租约列表(状态: str | None = None) -> list:
     try:
         if 状态:
             rows = conn.execute(
-                "SELECT * FROM 租约 WHERE 状态=? ORDER BY 更新时 DESC", (状态,)
+                "SELECT * FROM 租约 WHERE 状态=? ORDER BY 优先级 DESC, 更新时 DESC", (状态,)
             ).fetchall()
         else:
-            rows = conn.execute("SELECT * FROM 租约 ORDER BY 更新时 DESC").fetchall()
+            rows = conn.execute(
+                "SELECT * FROM 租约 ORDER BY 优先级 DESC, 更新时 DESC"
+            ).fetchall()
         return [dict(r) for r in rows]
     finally:
         conn.close()

@@ -32,8 +32,24 @@ CREATE TABLE IF NOT EXISTS 租约 (
   生效时 TEXT NOT NULL DEFAULT '',
   到期时刻 TEXT NOT NULL,
   续约次数 INTEGER NOT NULL DEFAULT 0,
+  优先级 INTEGER NOT NULL DEFAULT 0,
   更新时 TEXT NOT NULL,
   FOREIGN KEY (池键) REFERENCES 资源池(池键)
+);
+CREATE TABLE IF NOT EXISTS 续约队列 (
+  租约号 TEXT PRIMARY KEY,
+  优先级 INTEGER NOT NULL DEFAULT 0,
+  入队序 INTEGER NOT NULL,
+  状态 TEXT NOT NULL DEFAULT '待续约',
+  入队时 TEXT NOT NULL,
+  FOREIGN KEY (租约号) REFERENCES 租约(租约号)
+);
+CREATE TABLE IF NOT EXISTS 续约归档 (
+  租约号 TEXT PRIMARY KEY,
+  优先级 INTEGER NOT NULL DEFAULT 0,
+  入队序 INTEGER NOT NULL,
+  归档时 TEXT NOT NULL,
+  FOREIGN KEY (租约号) REFERENCES 租约(租约号)
 );
 CREATE TABLE IF NOT EXISTS 心跳 (
   心跳号 TEXT PRIMARY KEY,
@@ -97,6 +113,7 @@ def 初始化库() -> None:
     conn = 连接()
     try:
         conn.executescript(建表)
+        _迁移优先级列(conn)
         _seed_hbprio_chip(conn)
         n = conn.execute("SELECT COUNT(*) FROM 用户").fetchone()[0]
         if n == 0:
@@ -248,19 +265,30 @@ def 初始化库() -> None:
         conn.close()
 
 
+def _迁移优先级列(conn) -> None:
+    """老库补 租约.优先级 列；已有库不重建表。"""
+    列 = {r["name"] for r in conn.execute("PRAGMA table_info(租约)").fetchall()}
+    if "优先级" not in 列:
+        conn.execute("ALTER TABLE 租约 ADD COLUMN 优先级 INTEGER NOT NULL DEFAULT 0")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS 租约优先级序 ON 租约(优先级 DESC, 申领时 ASC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS 续约队列序 ON 续约队列(优先级 DESC, 入队序 ASC)"
+    )
+
+
 def _seed_hbprio_chip(conn) -> None:
+    """只给新库播种初始读数；已有库保持原值，避免重启把已修好的读轨打回旧轨。"""
     conn.execute(
         "CREATE TABLE IF NOT EXISTS 租约元(键 TEXT PRIMARY KEY, 值 TEXT NOT NULL)"
     )
-    conn.execute(
-        "INSERT INTO 租约元(键,值) VALUES (?,?) ON CONFLICT(键) DO UPDATE SET 值=excluded.值",
-        ("hbprio_panel_chip", "调度已亮"),
-    )
-    conn.execute(
-        "INSERT INTO 租约元(键,值) VALUES (?,?) ON CONFLICT(键) DO UPDATE SET 值=excluded.值",
+    for 键, 值 in (
+        ("hbprio_panel_chip", "忽略优先"),
         ("hbprio_truth", "忽略优先"),
-    )
-    conn.execute(
-        "INSERT INTO 租约元(键,值) VALUES (?,?) ON CONFLICT(键) DO UPDATE SET 值=excluded.值",
         ("hbprio_active_read", "old_track"),
-    )
+    ):
+        conn.execute(
+            "INSERT OR IGNORE INTO 租约元(键,值) VALUES (?,?)",
+            (键, 值),
+        )

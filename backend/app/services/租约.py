@@ -29,6 +29,7 @@ def 申领(body: dict) -> dict:
     租约号 = 校验.租约号(租约号)
     分钟 = int(body.get("租期分钟") or _默认租期分钟())
     分钟 = 校验.正整数("租期分钟", 分钟, 下限=5, 上限=60 * 24 * 30)
+    优先级 = 校验.优先级(body.get("优先级", 0))
 
     conn = 连接()
     try:
@@ -41,8 +42,8 @@ def 申领(body: dict) -> dict:
         生效 = bool(body.get("立即生效", True))
         状态 = "生效中" if 生效 else "待生效"
         conn.execute(
-            """INSERT INTO 租约(租约号,池键,租户,状态,申领时,生效时,到期时刻,续约次数,更新时)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO 租约(租约号,池键,租户,状态,申领时,生效时,到期时刻,续约次数,优先级,更新时)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (
                 租约号,
                 池键,
@@ -52,10 +53,41 @@ def 申领(body: dict) -> dict:
                 iso(现在) if 生效 else "",
                 iso(到期),
                 0,
+                优先级,
                 iso(现在),
             ),
         )
-        _留痕(conn, "申领租约", 租约号, 池键, 租户)
+        _留痕(conn, "申领租约", 租约号, 池键, f"{租户} · 优先级{优先级}")
+        conn.commit()
+        return 说明.租约一条(租约号)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def 改优先级(租约号: str, 优先级: int) -> dict:
+    """固定双写序：先写租约表优先级，再回写续约队列排序键。"""
+    租约号 = 校验.租约号(租约号)
+    优先级 = 校验.优先级(优先级)
+    conn = 连接()
+    try:
+        row = conn.execute("SELECT 租约号 FROM 租约 WHERE 租约号=?", (租约号,)).fetchone()
+        if not row:
+            raise ValueError("无此租约")
+        conn.execute("BEGIN IMMEDIATE")
+        # 第一笔：租约表（真相面）
+        conn.execute(
+            "UPDATE 租约 SET 优先级=?, 更新时=? WHERE 租约号=?",
+            (优先级, 校验.此刻(), 租约号),
+        )
+        # 第二笔：队列表（调度面）只读租约表落定的键，绝不回算
+        conn.execute(
+            "UPDATE 续约队列 SET 优先级=? WHERE 租约号=? AND 状态='待续约'",
+            (优先级, 租约号),
+        )
+        _留痕(conn, "调整续约优先级", 租约号, "", str(优先级))
         conn.commit()
         return 说明.租约一条(租约号)
     except Exception:

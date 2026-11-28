@@ -44,6 +44,13 @@ def 租户(值) -> str:
     return text
 
 
+def 优先级(值) -> int:
+    """调度优先级：0～100，越大越靠前；空值按 0。"""
+    if 值 is None or str(值).strip() == "":
+        return 0
+    return 正整数("优先级", 值, 下限=0, 上限=100)
+
+
 def 此刻() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

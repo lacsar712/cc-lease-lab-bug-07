@@ -177,6 +177,42 @@ def create_app() -> FastAPI:
         ids = body.get("租约号列表") or []
         return 续约.批量心跳([str(x) for x in ids])
 
+    @app.get("/api/续约/调度")
+    def api_续约调度():
+        return 续约.调度列表()
+
+    @app.get("/api/续约/队列")
+    def api_续约队列():
+        return {
+            "调度": 续约.调度列表(),
+            "队列": 续约.队列详情(),
+            "归档": hbprio_svc.archive_rows(),
+            "读轨": hbprio_svc.active_read_ref(),
+        }
+
+    @app.post("/api/续约/入队")
+    async def api_续约入队(request: Request):
+        body = await request.json()
+        try:
+            return 续约.入队(str(body.get("租约号") or ""))
+        except ValueError as e:
+            return JSONResponse({"错误": str(e)}, status_code=400)
+
+    @app.post("/api/续约/出队")
+    def api_续约出队():
+        行 = 续约.出队()
+        if not 行:
+            return {"出队": None, "消息": "待续约队列为空"}
+        return {"出队": 行, "调度": 续约.调度列表()}
+
+    @app.post("/api/租约/优先级")
+    async def api_租约优先级(request: Request):
+        body = await request.json()
+        try:
+            return 租约.改优先级(str(body.get("租约号") or ""), body.get("优先级"))
+        except ValueError as e:
+            return JSONResponse({"错误": str(e)}, status_code=400)
+
     @app.get("/api/回收")
     def api_回收():
         return 说明.回收列表()
